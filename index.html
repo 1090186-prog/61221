@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>經典恐龍跑酷遊戲</title>
+    <!-- 載入 Tailwind CSS 進行基礎 UI 佈局 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 使用自定義 CSS 創造遊戲的復古感 */
+        body {
+            background-color: #f7f7f7;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            font-family: 'Inter', sans-serif;
+        }
+
+        #game-container {
+            border: 2px solid #333;
+            border-radius: 8px;
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.2);
+            padding: 10px;
+            background-color: #ffffff;
+            /* 確保在小螢幕上也能良好顯示 */
+            max-width: 95vw;
+        }
+
+        #gameCanvas {
+            background-color: #ffffff;
+            display: block;
+            border-bottom: 4px solid #333; /* 模擬地面線 */
+        }
+
+        #score-board {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 12px;
+            font-size: 1.25rem;
+            font-weight: bold;
+            color: #333;
+        }
+
+        /* 遊戲結束訊息樣式 */
+        #gameOverMessage {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: rgba(255, 255, 255, 0.9);
+            padding: 25px 40px;
+            border: 3px solid #e74c3c;
+            border-radius: 12px;
+            box-shadow: 0 0 15px rgba(231, 76, 60, 0.5);
+            text-align: center;
+            font-size: 1.5rem;
+            color: #333;
+            z-index: 10;
+        }
+
+        /* 按鈕樣式 */
+        .game-button {
+            background-color: #3498db;
+            color: white;
+            padding: 10px 20px;
+            border-radius: 6px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background-color 0.2s, transform 0.1s;
+            box-shadow: 0 4px #2980b9;
+            margin-top: 15px;
+            display: inline-block;
+        }
+
+        .game-button:hover {
+            background-color: #2980b9;
+        }
+
+        .game-button:active {
+            transform: translateY(2px);
+            box-shadow: 0 2px #2980b9;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container" class="select-none">
+        
+        <!-- 新增的起始分數設定區塊 -->
+        <div class="mb-4 flex flex-col sm:flex-row items-center justify-center space-y-2 sm:space-y-0 sm:space-x-3 p-2 bg-gray-50 rounded-lg border border-gray-200">
+            <label for="startScoreInput" class="text-gray-700 text-sm font-semibold whitespace-nowrap">
+                設定起始距離 (米):
+            </label>
+            <input type="number" id="startScoreInput" value="0" min="0" 
+                   class="w-full sm:w-32 px-2 py-1 border border-gray-300 rounded-md text-right focus:outline-none focus:ring-2 focus:ring-indigo-500"/>
+            <button id="setStartScoreButton" class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm px-3 py-1 rounded-md transition duration-150 shadow-md w-full sm:w-auto">
+                設定並重啟
+            </button>
+        </div>
+        <!-- 結束：起始分數設定區塊 -->
+
+        <div id="score-board">
+            <span id="scoreDisplay">距離: 0 米</span>
+            <span id="highScoreDisplay">最高距離: 0 米</span>
+        </div>
+        <div class="relative">
+            <canvas id="gameCanvas" width="600" height="150"></canvas>
+            <!-- 遊戲結束訊息 (預設隱藏) -->
+            <div id="gameOverMessage" class="hidden">
+                <p class="text-3xl font-extrabold text-red-600 mb-2">遊戲結束！</p>
+                <p id="finalScore"></p>
+                <button id="restartButton" class="game-button">
+                    點擊或按空白鍵重新開始
+                </button>
+                <p class="mt-4 text-sm text-gray-500">（在遊戲中，按空白鍵或點擊螢幕跳躍）</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 遊戲常量與變數 ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const highScoreDisplay = document.getElementById('highScoreDisplay');
+        const gameOverMessage = document.getElementById('gameOverMessage');
+        const restartButton = document.getElementById('restartButton');
+        const finalScore = document.getElementById('finalScore');
+        
+        // 新增的設定分數元素
+        const startScoreInput = document.getElementById('startScoreInput');
+        const setStartScoreButton = document.getElementById('setStartScoreButton');
+
+        // 遊戲參數
+        const GROUND_Y = canvas.height - 10; // 地面高度
+        const DINO_SIZE = 30; // 恐龍寬高
+        const DINO_X = 50; // 恐龍固定 X 軸位置
+        const GRAVITY = 0.6; // 重力加速度
+        const JUMP_VELOCITY = -10; // 向上跳躍的初速度
+        const OBSTACLE_MIN_GAP = 150; // 障礙物最小間隔
+        const OBSTACLE_MAX_GAP = 300; // 障礙物最大間隔
+        const DISTANCE_PER_FRAME = 10; // 每幀增加的距離（米）
+
+        let dinoY = GROUND_Y - DINO_SIZE; // 恐龍 Y 軸位置
+        let velocityY = 0; // 恐龍垂直速度
+        let isJumping = false;
+        let isGameOver = true;
+        let obstacles = [];
+        let gameSpeed = 5; // 遊戲速度
+        let score = 0; // 實際遊戲幀數/分數
+        let highScore = localStorage.getItem('dinoHighScoreFrames') || 0; // 儲存最高分數（幀數）
+        let lastObstacleTime = 0;
+        let animationFrameId;
+
+        // --- 輔助函數：分數/距離格式化 ---
+
+        /**
+         * 將原始分數（幀數）轉換為可讀的距離（米）。
+         * @param {number} rawScore 原始分數（幀數）。
+         * @returns {string} 格式化的距離字串。
+         */
+        function formatDistance(rawScore) {
+            const distanceMeters = Math.floor(rawScore * DISTANCE_PER_FRAME);
+            
+            if (distanceMeters >= 1000000) {
+                 // 顯示公里，保留一位小數
+                return (distanceMeters / 1000000).toFixed(1) + ' 公里';
+            } else if (distanceMeters >= 1000) {
+                // 顯示公里
+                return Math.floor(distanceMeters / 1000) + ' 公里';
+            } else {
+                // 顯示米
+                return distanceMeters + ' 米';
+            }
+        }
+
+        // --- 遊戲物件類別 (不變) ---
+        
+        /** 恐龍類別 (玩家) */
+        class Dino {
+            constructor() {
+                this.x = DINO_X;
+                this.y = dinoY;
+                this.width = DINO_SIZE;
+                this.height = DINO_SIZE;
+                this.color = '#5cb85c'; // 綠色
+            }
+
+            draw() {
+                ctx.fillStyle = this.color;
+                // 簡單的恐龍形狀 (矩形)
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+
+                // 畫一個小小的眼睛來增加細節
+                ctx.fillStyle = '#333';
+                ctx.fillRect(this.x + this.width * 0.7, this.y + this.height * 0.2, 3, 3);
+            }
+
+            update() {
+                if (isJumping) {
+                    // 應用重力
+                    velocityY += GRAVITY;
+                    this.y += velocityY;
+
+                    // 落地檢查
+                    if (this.y >= GROUND_Y - this.height) {
+                        this.y = GROUND_Y - this.height;
+                        velocityY = 0;
+                        isJumping = false;
+                    }
+                }
+            }
+
+            jump() {
+                if (!isJumping) {
+                    isJumping = true;
+                    velocityY = JUMP_VELOCITY;
+                }
+            }
+        }
+
+        /** 障礙物類別 (仙人掌) */
+        class Obstacle {
+            constructor() {
+                this.x = canvas.width;
+                this.width = 20 + Math.random() * 15; // 隨機寬度
+                this.height = 20 + Math.random() * 30; // 隨機高度
+                this.y = GROUND_Y - this.height;
+                this.color = '#333';
+            }
+
+            draw() {
+                ctx.fillStyle = this.color;
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+            }
+
+            update() {
+                this.x -= gameSpeed;
+            }
+        }
+
+        // 實例化恐龍
+        const dino = new Dino();
+
+        // --- 核心遊戲函數 ---
+
+        /** 繪製所有元素 */
+        function draw() {
+            // 清空畫布
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 繪製恐龍
+            dino.draw();
+
+            // 繪製障礙物
+            obstacles.forEach(obstacle => {
+                obstacle.draw();
+            });
+        }
+
+        /** 更新遊戲邏輯 */
+        function update() {
+            // 遊戲速度根據分數增加而更快地提升
+            // 基礎速度 5，每 100 幀增加 0.2 的速度，確保挑戰性隨距離增加而快速提升
+            // 讓遊戲「越後面越快」
+            gameSpeed = 5 + (score / 100) * 0.2; 
+
+            // 更新恐龍位置
+            dino.update();
+
+            // 生成新的障礙物
+            generateObstacle();
+
+            // 更新障礙物位置並檢查碰撞
+            obstacles = obstacles.filter(obstacle => {
+                obstacle.update();
+
+                // 碰撞檢測 (AABB 軸對齊邊界框)
+                if (
+                    dino.x < obstacle.x + obstacle.width &&
+                    dino.x + dino.width > obstacle.x &&
+                    dino.y < obstacle.y + obstacle.height &&
+                    dino.y + dino.height > obstacle.y
+                ) {
+                    // 發生碰撞
+                    endGame();
+                    return false; // 不保留這個障礙物 (雖然遊戲結束了)
+                }
+
+                // 移除移出螢幕的障礙物
+                return obstacle.x + obstacle.width > 0;
+            });
+
+            // 更新分數
+            if (!isGameOver) {
+                score += 1;
+                scoreDisplay.textContent = `距離: ${formatDistance(score)}`;
+                
+                // 每當分數超過最高分數時更新顯示
+                if (score > highScore) {
+                     highScoreDisplay.textContent = `新紀錄! ${formatDistance(score)}`;
+                }
+            }
+        }
+
+        /** 隨機生成障礙物 */
+        function generateObstacle() {
+            const currentTime = Date.now();
+            // 障礙物生成間隔也受速度影響：速度越快，間隔越短
+            if (currentTime - lastObstacleTime > OBSTACLE_MIN_GAP * (1 + Math.random()) * 10 + (2000 / gameSpeed)) {
+                obstacles.push(new Obstacle());
+                lastObstacleTime = currentTime;
+            }
+        }
+
+        /** 遊戲主迴圈 */
+        function gameLoop() {
+            if (isGameOver) {
+                // 如果遊戲結束，停止迴圈
+                cancelAnimationFrame(animationFrameId);
+                return;
+            }
+
+            update();
+            draw();
+
+            animationFrameId = requestAnimationFrame(gameLoop);
+        }
+
+        /** 遊戲結束處理 */
+        function endGame() {
+            isGameOver = true;
+            cancelAnimationFrame(animationFrameId);
+
+            // 更新最高分數
+            if (score > highScore) {
+                highScore = score;
+                localStorage.setItem('dinoHighScoreFrames', highScore);
+            }
+            
+            // 顯示遊戲結束訊息
+            finalScore.textContent = `您的距離: ${formatDistance(score)} | 最高距離: ${formatDistance(highScore)}`;
+            gameOverMessage.classList.remove('hidden');
+        }
+
+        /** 啟動新遊戲 */
+        function startGame() {
+            // 從輸入框讀取起始分數（以米為單位）
+            let startMeters = parseInt(startScoreInput.value) || 0;
+            // 將米轉換為幀數（原始分數）
+            let startFrames = Math.floor(startMeters / DISTANCE_PER_FRAME);
+
+
+            // 重置狀態
+            isGameOver = false;
+            score = startFrames; // 設定起始分數
+            gameSpeed = 5; // 遊戲開始時速度為 5
+            dino.y = GROUND_Y - DINO_SIZE;
+            velocityY = 0;
+            isJumping = false;
+            obstacles = [];
+            lastObstacleTime = 0;
+
+            // 隱藏結束訊息
+            gameOverMessage.classList.add('hidden');
+            
+            // 載入最高分數並顯示
+            highScore = localStorage.getItem('dinoHighScoreFrames') || 0;
+            highScoreDisplay.textContent = `最高距離: ${formatDistance(highScore)}`;
+            scoreDisplay.textContent = `距離: ${formatDistance(score)}`;
+
+            // 開始遊戲迴圈
+            animationFrameId = requestAnimationFrame(gameLoop);
+        }
+
+        // --- 事件監聽 ---
+
+        /** 處理跳躍動作 */
+        function handleJump(event) {
+            // 允許空白鍵、點擊畫布或點擊按鈕來跳躍/開始
+            if (event.code === 'Space' || event.type === 'click' || event.type === 'touchstart') {
+                if (isGameOver) {
+                    startGame();
+                } else {
+                    dino.jump();
+                }
+            }
+        }
+
+        // 鍵盤輸入 (空白鍵)
+        document.addEventListener('keydown', handleJump);
+        
+        // 點擊輸入 (點擊畫布或按鈕)
+        canvas.addEventListener('click', handleJump);
+        canvas.addEventListener('touchstart', handleJump); // 支援觸摸設備
+        restartButton.addEventListener('click', startGame);
+
+        // 設定起始分數按鈕
+        setStartScoreButton.addEventListener('click', startGame);
+
+
+        // --- 程式初始化 ---
+        window.onload = () => {
+             // 確保最高分數在啟動時被載入
+            highScore = localStorage.getItem('dinoHighScoreFrames') || 0;
+            highScoreDisplay.textContent = `最高距離: ${formatDistance(highScore)}`;
+            
+            // 第一次啟動時，顯示起始畫面
+            finalScore.textContent = `點擊下方按鈕或按空白鍵開始遊戲`;
+            gameOverMessage.classList.remove('hidden');
+        };
+
+    </script>
+</body>
+</html>
